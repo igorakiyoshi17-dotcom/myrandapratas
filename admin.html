@@ -375,6 +375,26 @@ body.mimo-modal-open{overflow:hidden}
   color:#4b3026;font-weight:800;
 }
 
+
+/* Novidades, estoque separado e edição de itens de pedidos */
+.admin-novidade-label{display:flex!important;align-items:flex-start!important;gap:12px!important;margin-top:16px!important;padding:13px 14px;border:1px solid #e9d8db;border-radius:12px;background:#fff8f8;cursor:pointer}
+.admin-novidade-label input{margin-top:3px;flex:0 0 auto;width:20px!important;height:20px;min-height:20px!important;accent-color:#75344b}
+.admin-novidade-label span{display:flex;flex-direction:column;gap:4px;color:#74344b;line-height:1.35}
+.admin-novidade-label small{font-size:12px;color:#866e76}
+.admin-new-badge{display:inline-block;margin-left:8px;padding:3px 9px;border-radius:999px;background:#f3e2eb;color:#773f54;font-size:11px;font-weight:700}
+.admin-stock-tabs{display:flex;gap:9px;margin:16px 0 12px;flex-wrap:wrap}
+.admin-stock-tabs button{border:1px solid #e0cbd1;background:#fffdfa;border-radius:13px;color:#76495c;padding:12px 16px;min-height:46px;flex:1 1 120px;font-weight:700;font-size:14px}
+.admin-stock-tabs button.active{background:#74324e;color:white;border-color:#74324e}
+.admin-stock-tabs span{display:inline-block;padding:2px 7px;margin-left:5px;border-radius:9px;background:#f2e5e8;font-size:12px;color:#74324e}
+.admin-stock-tabs button.active span{background:#ffffff32;color:#fff}
+.admin-product-empty{border:1px dashed #ddc5c8;background:#fffdfa;padding:18px;border-radius:14px;margin:12px 0;color:#806f66;text-align:center}
+.admin-order-line{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #f0e3df;padding:9px 0;color:#6d5c55;font-size:13px;line-height:1.5}
+.admin-order-line:last-child{border-bottom:0}
+.admin-order-line>span{min-width:0;flex:1;overflow-wrap:anywhere}
+.admin-order-line small{font-size:12px;color:#927e75}
+.btnRemoverItemSelecao{display:inline-flex;align-items:center;justify-content:center;min-width:35px;min-height:35px;width:35px;height:35px;flex:0 0 35px;border:1px solid #eacdd1;background:#fff1f2;color:#9c455c;border-radius:10px;font-size:22px;font-weight:400;padding:0;margin:0;cursor:pointer}
+.btnRemoverItemSelecao:disabled{opacity:.5;cursor:wait}
+@media(max-width:480px){.admin-order-line{align-items:flex-start}.btnRemoverItemSelecao{margin-top:2px}}
 </style>
 
 <style>
@@ -804,8 +824,8 @@ body.admin-logado{background:#f8f1ec!important}
 
   <form id="novoProdutoForm">
 
-    <label for="produtoCodigo">Código</label>
-    <input id="produtoCodigo" type="text" placeholder="Ex: AN024" required>
+    <!-- Identificador interno para estoque e pedidos; não exibido no cadastro. -->
+    <input id="produtoCodigo" type="hidden">
 
     <label for="produtoNome">Nome</label>
     <input id="produtoNome" type="text" placeholder="Ex: Anel Coração" required>
@@ -865,6 +885,10 @@ body.admin-logado{background:#f8f1ec!important}
       <label style="display:flex; align-items:center; gap:10px;">
         <input id="produtoDestaque" type="checkbox" style="width:auto;">
         Produto em destaque
+      </label>
+      <label class="admin-novidade-label" for="produtoNovidade">
+        <input id="produtoNovidade" type="checkbox">
+        <span><strong>✧ Marcar como novidade</strong><small>Aparece na aba Novidades do catálogo, sem sair da categoria original.</small></span>
       </label>
     </div>
 
@@ -1145,6 +1169,9 @@ window.novasFotosSelecionadas = [];
 
     lista.innerHTML = produtos.map(produto => `
       <div data-produto-categoria="${produto.categoria || ""}"
+           data-produto-novidade="${Boolean(produto.novidade)}"
+           data-produto-estoque="${Number(produto.estoque) || 0}"
+           data-produto-disponivel="${Boolean(produto.disponivel)}"
            data-produto-argola="${
              String(produto.categoria || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === "argolas" ||
              (String(produto.categoria || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === "brincos" &&
@@ -1190,9 +1217,10 @@ window.novasFotosSelecionadas = [];
 
           <div>
             <strong>${produto.nome}</strong>
+            ${produto.novidade ? '<span class="admin-new-badge">✧ Novidade</span>' : ''}
 
             <div style="font-size:13px; color:#806f66; margin-top:5px;">
-              ${produto.codigo} • ${produto.categoria}
+              ${produto.categoria}
             </div>
 
             <div style="margin-top:6px;">
@@ -1287,6 +1315,18 @@ window.novasFotosSelecionadas = [];
 }
   
 function escaparIdSelecao(id){return String(id??"").replace(/[^a-zA-Z0-9_-]/g,"");}
+// Uma joia pode ser retirada de uma seleção pendente sem cancelar o pedido.
+function linhaPedidoAdmin(item, indice, selecao){
+  const escapar=(v)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const quantidade=Number(item.quantidade)||1;
+  const preco=Number(item.preco)||0;
+  const podeEditar=(selecao.status||'aguardando')==='aguardando';
+  return `<div class="admin-order-line">
+    <span><strong>${quantidade}x</strong> ${escapar(item.nome||'Joia')} <small>• ${dinheiroAdmin(preco)} / un.</small></span>
+    ${podeEditar?`<button type="button" class="btnRemoverItemSelecao" data-id="${escapar(selecao.id)}" data-indice="${indice}" title="Retirar esta joia do pedido" aria-label="Retirar ${escapar(item.nome||'joia')} do pedido">×</button>`:''}
+  </div>`;
+}
+
 function aplicarFiltroSelecoes(status) {
   const lista = document.getElementById("listaSelecoes");
   const busca = document.getElementById("buscaSelecao").value
@@ -1323,17 +1363,7 @@ function aplicarFiltroSelecoes(status) {
 
     const data = new Date(selecao.created_at).toLocaleString("pt-BR");
 
-    const listaItens = itens.map(item => `
-      <div style="
-        font-size:13px;
-        color:#806f66;
-        margin-top:4px;
-      ">
-       
-        ${Number(item.quantidade) || 1}x ${item.codigo} • ${item.nome} • R$ ${Number(item.preco).toFixed(2).replace(".", ",")}
-        
-      </div>
-    `).join("");
+    const listaItens = itens.map((item,indice) => linhaPedidoAdmin(item,indice,selecao)).join("");
 
     return `
       <div data-selecao-id="${escaparIdSelecao(selecao.id)}" style="
@@ -1678,17 +1708,7 @@ lista.innerHTML = selecoesCarregadas.map(selecao => {
 
       const data = new Date(selecao.created_at).toLocaleString("pt-BR");
 
-      const listaItens = itens.map(item => `
-        <div style="
-          font-size:13px;
-          color:#806f66;
-          margin-top:4px;
-        ">
-         
-          ${Number(item.quantidade) || 1}x ${item.codigo} • ${item.nome} • R$ ${Number(item.preco).toFixed(2).replace(".", ",")}
-          
-        </div>
-      `).join("");
+      const listaItens = itens.map((item,indice) => linhaPedidoAdmin(item,indice,selecao)).join("");
 
       return `
         <div data-selecao-id="${escaparIdSelecao(selecao.id)}" style="
@@ -1792,6 +1812,11 @@ lista.innerHTML = selecoesCarregadas.map(selecao => {
       `;
     }).join("");
 
+    // Mantém os filtros de pedidos depois de editar uma seleção.
+    const statusAtivo=document.querySelector('#filtrosSelecoes .btnFiltroSelecao[data-ativo="true"]')?.dataset.status || 'todas';
+    if(statusAtivo!=='todas' || document.getElementById('buscaSelecao').value.trim()){
+      aplicarFiltroSelecoes(statusAtivo);
+    }
   } catch (erro) {
     console.error(erro);
 
@@ -1837,6 +1862,47 @@ botao.dataset.ativo = "true";
   aplicarFiltroSelecoes(status);
 });
   
+  // Remoção pontual: salva itens, quantidade e total na MESMA seleção.
+  // Estoque não muda aqui; a baixa continua sendo feita apenas na finalização.
+  document.getElementById('listaSelecoes').addEventListener('click',async event=>{
+    const botao=event.target.closest('.btnRemoverItemSelecao');
+    if(!botao)return;
+    event.stopPropagation();
+    const id=String(botao.dataset.id);
+    const indice=Number(botao.dataset.indice);
+    const selecao=selecoesCarregadas.find(s=>String(s.id)===id);
+    if(!selecao || (selecao.status||'aguardando')!=='aguardando'){
+      alert('Só é possível retirar joias de seleções aguardando finalização.');return;
+    }
+    const itens=Array.isArray(selecao.itens)?selecao.itens:[];
+    if(!Number.isInteger(indice)||indice<0||indice>=itens.length)return;
+    if(itens.length===1){
+      alert('Esta é a última joia. Para excluir a seleção inteira, use Cancelar.');return;
+    }
+    const retirado=itens[indice];
+    if(!confirm(`Retirar ${retirado.nome||'esta joia'} desta seleção? O valor do pedido será recalculado.`))return;
+    const token=localStorage.getItem('myranda_access_token');
+    if(!token){alert('Sessão expirada. Entre novamente no admin.');return;}
+    const restantes=itens.filter((_,i)=>i!==indice);
+    const quantidade=restantes.reduce((t,i)=>t+(Number(i.quantidade)||1),0);
+    const total=restantes.reduce((t,i)=>t+(Number(i.preco)||0)*(Number(i.quantidade)||1),0);
+    botao.disabled=true;
+    try{
+      const resposta=await fetch(`${SUPABASE_URL}/rest/v1/selecoes?id=eq.${encodeURIComponent(id)}&status=eq.aguardando`,{
+        method:'PATCH',
+        headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':`Bearer ${token}`,'Prefer':'return=representation'},
+        body:JSON.stringify({itens:restantes,quantidade,total:Math.round(total*100)/100})
+      });
+      if(!resposta.ok){
+        const erro=await resposta.text();
+        throw new Error(`Não foi possível retirar a joia. ${erro.slice(0,250)}`);
+      }
+      const atualizadas=await resposta.json();
+      if(!Array.isArray(atualizadas)||atualizadas.length!==1)throw new Error('A seleção foi alterada em outro lugar. Atualize os pedidos e tente novamente.');
+      await carregarSelecoes();
+    }catch(erro){alert(erro.message);await carregarSelecoes();}
+  });
+
   document.getElementById("listaSelecoes").addEventListener("click", async (event) => {
   const botao = event.target.closest(
     ".btnFinalizarSelecao, .btnCancelarSelecao"
@@ -1880,8 +1946,8 @@ if ((selecaoAtual.status || "aguardando") !== "aguardando") {
   }
 
   const itens = Array.isArray(selecao.itens) ? selecao.itens : [];
+  if(itens.length===0){alert('Esta seleção está sem joias. Cancele o pedido.');return;}
 
- 
       const produtosSemEstoque = itens.filter(item => {
   const produto = produtosCarregados.find(
     produto =>
@@ -1897,7 +1963,7 @@ if ((selecaoAtual.status || "aguardando") !== "aguardando") {
 
   if (produtosSemEstoque.length > 0) {
     const codigos = produtosSemEstoque
-      .map(item => item.codigo)
+      .map(item => item.nome || "joia selecionada")
       .join(", ");
 
     alert(`Não é possível finalizar. Verifique o estoque de: ${codigos}`);
@@ -1986,7 +2052,7 @@ const novoEstoque = Number(produto.estoque) - quantidadeItem;
       const erro = await respostaEstoque.text();
       console.error("Erro ao atualizar estoque:", erro);
       throw new Error(
-        `Não foi possível baixar o estoque do produto ${item.codigo}.`
+        `Não foi possível baixar o estoque da joia ${item.nome || "selecionada"}.`
       );
     }
 
@@ -1996,7 +2062,7 @@ console.log("Produto atualizado:", produtosAtualizados);
 
 if (produtosAtualizados.length === 0) {
   throw new Error(
-    `O produto ${item.codigo} não foi encontrado para atualização do estoque.`
+    `A joia ${item.nome || "selecionada"} não foi encontrada para atualização do estoque.`
   );
 }
   }
@@ -2051,12 +2117,26 @@ await carregarSelecoes();
   }
 });
   
+  // O código é apenas um identificador interno. Clientes e administração usam o nome.
+  function gerarCodigoInternoProduto() {
+    let codigoGerado = "";
+    do {
+      const identificador = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().replace(/-/g, "")
+        : `${Date.now().toString(16).slice(-5)}${Math.random().toString(16).slice(2, 6)}`;
+      codigoGerado = `P${identificador.slice(0, 9).toUpperCase()}`;
+    } while (produtosCarregados.some(produto => String(produto.codigo) === codigoGerado));
+    return codigoGerado;
+  }
+
   document.getElementById("novoProdutoForm").addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const botaoSalvar = event.target.querySelector('button[type="submit"]');
 
-  const codigo = document.getElementById("produtoCodigo").value.trim();
+  const campoCodigoInterno = document.getElementById("produtoCodigo");
+  const codigo = campoCodigoInterno.value.trim() || gerarCodigoInternoProduto();
+  campoCodigoInterno.value = codigo;
   const nome = document.getElementById("produtoNome").value.trim();
   const precoCompra = Number(document.getElementById("produtoPrecoCompra").value);
   const preco = Number(document.getElementById("produtoPreco").value);
@@ -2066,6 +2146,7 @@ await carregarSelecoes();
   const fotos = [...(window.novasFotosSelecionadas || [])];
   const estoque = Number(document.getElementById("produtoEstoque").value);
   const destaque = document.getElementById("produtoDestaque").checked;
+  const novidade = document.getElementById("produtoNovidade").checked;
 
   botaoSalvar.disabled = true;
   botaoSalvar.textContent = "Salvando...";
@@ -2136,6 +2217,7 @@ const imagemUrl = imagensUrls[0] || null;
           estoque: estoque,
           disponivel: estoque > 0,
           destaque: destaque,
+          novidade: novidade,
           imagem_url: imagemUrl,
           imagens: imagensUrls
         })
@@ -2277,7 +2359,8 @@ formNovoProduto.querySelector("h3").textContent = "Novo produto";
   document.getElementById("produtoTamanhos").value = produto.tamanhos || "";
   document.getElementById("produtoCategoria").value = produto.categoria || "";
   document.getElementById("produtoEstoque").value = produto.estoque ?? 0;
-  document.getElementById("produtoDestaque").checked = produto.destaque;
+   document.getElementById("produtoDestaque").checked = Boolean(produto.destaque);
+   document.getElementById("produtoNovidade").checked = Boolean(produto.novidade);
   renderizarFotosAtuais(produto);
 
   formNovoProduto.querySelector("h3").textContent = "Editar produto";
@@ -2474,7 +2557,7 @@ formNovoProduto.querySelector("h3").textContent = "Novo produto";
 document.querySelector('#novoProdutoForm button[type="submit"]').textContent = "Salvar produto";
   formNovoProduto.style.display = "block";
   
-  document.getElementById("produtoCodigo").focus();
+  document.getElementById("produtoNome").focus();
 });
 
 document.getElementById("btnCancelarProduto").addEventListener("click", () => {
@@ -2502,7 +2585,7 @@ document.querySelector('#novoProdutoForm button[type="submit"]').textContent = "
   <div class="admin-profit-mini"><small>Lucro no mês</small><strong id="lucroMesInicio">R$ 0,00</strong></div>
 </div><div class="admin-quick"><h3>Acesso rápido</h3><div class="admin-quick-actions"><button type="button" id="atalhoNovo">＋ Nova joia</button><button type="button" id="atalhoProdutos">◈ Ver produtos</button></div></div>`;
  const produtos=document.createElement('div');produtos.id='adminProdutos';
- produtos.innerHTML='<small class="admin-eyebrow">CATÁLOGO</small><h2 class="admin-title">Minhas joias</h2><p class="admin-subtitle">Cadastre, edite e controle seu estoque.</p><div class="admin-product-tools"><input type="search" id="buscaProdutos" placeholder="Buscar por nome ou código..." aria-label="Buscar produtos"></div><div class="admin-category-tabs" id="filtrosCategoriasProdutos" aria-label="Filtrar produtos por categoria"><button type="button" class="active" data-categoria-produto="todos">Todos</button><button type="button" data-categoria-produto="aneis">Anéis</button><button type="button" data-categoria-produto="brincos">Brincos</button><button type="button" data-categoria-produto="argolas">Argolas</button><button type="button" data-categoria-produto="colares">Colares</button><button type="button" data-categoria-produto="pulseiras">Pulseiras</button><button type="button" data-categoria-produto="conjuntos">Conjuntos</button><button type="button" data-categoria-produto="novidades">Novidades</button></div>';
+ produtos.innerHTML='<small class="admin-eyebrow">CATÁLOGO</small><h2 class="admin-title">Minhas joias</h2><p class="admin-subtitle">Cadastre, edite e controle seu estoque.</p><div class="admin-stock-tabs" id="adminProductStatusTabs" aria-label="Situação do estoque"><button type="button" class="active" data-estoque-tab="disponiveis">Disponíveis <span id="qtdDisponiveis">0</span></button><button type="button" data-estoque-tab="esgotados">Esgotados <span id="qtdEsgotados">0</span></button></div><div class="admin-product-tools"><input type="search" id="buscaProdutos" placeholder="Buscar pelo nome da joia..." aria-label="Buscar produtos pelo nome"></div><div class="admin-category-tabs" id="filtrosCategoriasProdutos" aria-label="Filtrar produtos por categoria"><button type="button" class="active" data-categoria-produto="todos">Todos</button><button type="button" data-categoria-produto="aneis">Anéis</button><button type="button" data-categoria-produto="brincos">Brincos</button><button type="button" data-categoria-produto="argolas">Argolas</button><button type="button" data-categoria-produto="colares">Colares</button><button type="button" data-categoria-produto="pulseiras">Pulseiras</button><button type="button" data-categoria-produto="conjuntos">Conjuntos</button><button type="button" data-categoria-produto="novidades">Novidades</button></div>';
  produtos.append(secaoProdutos,form,lista);
  const selecoes=document.createElement('div');selecoes.id='adminSelecoes';
  selecoes.innerHTML='<small class="admin-eyebrow">PEDIDOS</small><h2 class="admin-title">Seleções recebidas</h2><p class="admin-subtitle">Acompanhe os pedidos das clientes.</p>';
@@ -2518,7 +2601,8 @@ document.querySelector('#novoProdutoForm button[type="submit"]').textContent = "
  document.getElementById('btnNovoProduto').addEventListener('click',()=>{aba('adminProdutos');setTimeout(()=>form.scrollIntoView({behavior:'smooth',block:'start'}),60)});
  const busca=document.getElementById('buscaProdutos');
  const filtrosCategorias=document.getElementById('filtrosCategoriasProdutos');
- let categoriaProdutoAtiva='todos';
+  let categoriaProdutoAtiva='todos';
+  let estoqueTabAtiva='disponiveis';
 
  function normalizarCategoriaProduto(valor){
    return String(valor||'')
@@ -2528,25 +2612,46 @@ document.querySelector('#novoProdutoForm button[type="submit"]').textContent = "
      .replace(/[\u0300-\u036f]/g,'');
  }
 
- function filtrar(){
-   const q=busca.value.trim().toLocaleLowerCase('pt-BR');
-   Array.from(lista.children).forEach(card=>{
-     if(card.tagName!=='DIV') return;
+  function filtrar(){
+    const q=busca.value.trim().toLocaleLowerCase('pt-BR');
+    const prod=typeof produtosCarregados!=='undefined'?produtosCarregados:[];
+    const disponiveis=prod.filter(p=>Number(p.estoque)>0 && p.disponivel).length;
+    const esgotados=prod.length-disponiveis;
+    document.getElementById('qtdDisponiveis').textContent=disponiveis;
+    document.getElementById('qtdEsgotados').textContent=esgotados;
+    let exibidos=0;
+    Array.from(lista.children).forEach(card=>{
+      if(card.tagName!=='DIV' || !card.hasAttribute('data-produto-categoria')) return;
 
-     const correspondeBusca=
+      const correspondeBusca=
        q==='' || card.textContent.toLocaleLowerCase('pt-BR').includes(q);
 
      const categoriaCard=normalizarCategoriaProduto(card.dataset.produtoCategoria);
-     const correspondeCategoria=
-       categoriaProdutoAtiva==='todos' ||
-       categoriaCard===categoriaProdutoAtiva ||
-       (categoriaProdutoAtiva==='argolas' && card.dataset.produtoArgola==='true');
+      const correspondeCategoria=
+        categoriaProdutoAtiva==='todos' ||
+        categoriaCard===categoriaProdutoAtiva ||
+        (categoriaProdutoAtiva==='argolas' && card.dataset.produtoArgola==='true') ||
+        (categoriaProdutoAtiva==='novidades' && card.dataset.produtoNovidade==='true');
+      const disponivel=Number(card.dataset.produtoEstoque)>0 && card.dataset.produtoDisponivel==='true';
+      const correspondeEstoque=estoqueTabAtiva==='disponiveis'?disponivel:!disponivel;
+      const exibir=correspondeBusca && correspondeCategoria && correspondeEstoque;
+      card.style.display=exibir?'':'none';
+      if(exibir) exibidos++;
+    });
+    let vazio=document.getElementById('adminProductEmpty');
+    if(!vazio){vazio=document.createElement('p');vazio.id='adminProductEmpty';vazio.className='admin-product-empty';lista.after(vazio)}
+    vazio.textContent=estoqueTabAtiva==='esgotados'?'Nenhuma joia esgotada encontrada neste filtro.':'Nenhuma joia disponível encontrada neste filtro.';
+    vazio.style.display=exibidos===0 && prod.length>0?'block':'none';
+  }
 
-     card.style.display=correspondeBusca && correspondeCategoria ? '' : 'none';
-   });
- }
-
- busca.addEventListener('input',filtrar);
+  document.getElementById('adminProductStatusTabs').addEventListener('click',e=>{
+    const botao=e.target.closest('[data-estoque-tab]');
+    if(!botao)return;
+    estoqueTabAtiva=botao.dataset.estoqueTab;
+    document.querySelectorAll('#adminProductStatusTabs button').forEach(b=>b.classList.toggle('active',b===botao));
+    filtrar();
+  });
+  busca.addEventListener('input',filtrar);
 
  filtrosCategorias.addEventListener('click',event=>{
    const botao=event.target.closest('[data-categoria-produto]');
@@ -2724,7 +2829,7 @@ document.querySelector('#novoProdutoForm button[type="submit"]').textContent = "
     const foto=item.imagem_url || produto?.imagem_url || '';
     const imagem=foto&&/^https:\/\//i.test(foto)?`<img src="${escapar(foto)}" alt="${escapar(item.nome||'Joia')}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'mimo-report-noimage',textContent:'Foto indisponível'}))">`:'<div class="mimo-report-noimage">Sem foto</div>';
     const quantidade=Number(item.quantidade)||1;
-    return `<div class="mimo-report-item">${imagem}<div class="mimo-report-item-info"><strong>${escapar(item.nome||produto?.nome||'Produto')}</strong><small>${escapar(item.codigo||'')} • ${quantidade} ${quantidade===1?'unidade':'unidades'}</small><b>${dinheiro(item.preco)} / un.</b></div></div>`;
+    return `<div class="mimo-report-item">${imagem}<div class="mimo-report-item-info"><strong>${escapar(item.nome||produto?.nome||'Produto')}</strong><small>${quantidade} ${quantidade===1?'unidade':'unidades'}</small><b>${dinheiro(item.preco)} / un.</b></div></div>`;
   }).join('');
   overlay=document.createElement('div');overlay.className='mimo-report-overlay';
   overlay.innerHTML=`<section class="mimo-report" role="dialog" aria-modal="true" aria-label="Relatório da seleção de ${escapar(selecao.cliente_nome||selecao.codigo)}"><div class="mimo-report-head"><div><span class="mimo-report-kicker">RELATÓRIO DA SELEÇÃO</span><h2>${escapar(selecao.cliente_nome||selecao.codigo)}</h2><div class="mimo-report-date">${escapar(data)}</div></div><button type="button" class="mimo-report-close" aria-label="Fechar relatório">×</button></div><span class="mimo-report-status">${escapar(status.toUpperCase())}</span><div>${linhas||'<p>Esta seleção não contém itens.</p>'}</div>${descontoSelecao(selecao)>0 ? `

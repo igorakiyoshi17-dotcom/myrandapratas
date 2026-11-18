@@ -71,7 +71,8 @@ products = dados
         price: Number(produto.preco),
                     stock: Number(produto.estoque),
         available: produto.disponivel && produto.estoque > 0,
-        featured: produto.destaque,
+        featured: Boolean(produto.destaque),
+        isNew: Boolean(produto.novidade),
         image: produto.imagem_url || (Array.isArray(produto.imagens) ? produto.imagens[0] : null),
         images: Array.from(new Set([
           produto.imagem_url,
@@ -88,13 +89,13 @@ products = dados
 }
 
 const categories = [
+  {name:"Novidades"},
   {name:"Anéis"},
   {name:"Brincos"},
   {name:"Argolas"},
   {name:"Colares"},
   {name:"Pulseiras"},
-  {name:"Conjuntos"},
-  {name:"Novidades"}
+  {name:"Conjuntos"}
 ];
 
 
@@ -147,7 +148,7 @@ function renderFilters(){
 function visibleProducts(){
   let list = [...products];
   if (activeCategory === "Novidades") {
-    list = list.filter(p => p.featured);
+    list = list.filter(p => p.isNew);
   } else if (activeCategory === "Argolas") {
     // Categoria especial: reconhece argolas já cadastradas como Brincos.
     list = list.filter(p =>
@@ -167,7 +168,7 @@ function renderProducts(){
     const isSelected = (selected[p.id] || 0) > 0;
     return `<article class="product-card" data-product-id="${p.id}">
       <div class="product-image" data-open-product="${p.id}">
-        ${p.featured ? '<span class="badge">DESTAQUE</span>' : ''}
+        ${p.isNew ? '<span class="badge">NOVIDADE</span>' : (p.featured ? '<span class="badge">DESTAQUE</span>' : '')}
         ${!p.available ? '<span class="badge off">INDISPONÍVEL</span>' : ''}
         <button type="button" class="heart-btn ${isFavorite(p.id) ? "is-favorite" : ""}" data-favorite="${p.id}" aria-label="${isFavorite(p.id) ? "Remover dos favoritos" : "Adicionar aos favoritos"}" aria-pressed="${isFavorite(p.id)}">${isFavorite(p.id) ? "♥" : "♡"}</button>
         ${p.image ? `<img src="${p.image}" alt="${p.name}" class="product-photo">` : jewel(p.type)}
@@ -175,7 +176,7 @@ function renderProducts(){
       </div>
       <div class="product-info">
         <h3 class="product-name" data-open-product="${p.id}">${p.name}</h3>
-        <div class="product-meta">CÓDIGO ${p.id} • ${p.available ? "DISPONÍVEL" : "SEM ESTOQUE"}</div>
+        <div class="product-meta">${p.available ? "DISPONÍVEL" : "SEM ESTOQUE"}</div>
         <div class="product-bottom">
           <span class="price">${money(p.price)}</span>
           ${isSelected ? `
@@ -310,7 +311,7 @@ function renderFavoritesList() {
       <div class="favorite-thumb">${p.image ? `<img src="${p.image}" alt="${p.name}">` : jewel(p.type)}</div>
       <div class="favorite-info">
         <strong>${p.name}</strong>
-        <small>Código ${p.id}</small>
+        <small>${p.category}</small>
         <span>${money(p.price)}</span>
       </div>
       <div class="favorite-actions">
@@ -453,7 +454,7 @@ function openProductDetails(produto) {
       <div class="product-detail-info">
         <span class="eyebrow">MYRANDA PRATAS · PRATA 925</span>
         <h2>${escapeHtml(produto.name)}</h2>
-        <p>CÓDIGO ${escapeHtml(produto.id)}</p>
+        
         <h3>${money(produto.price)}</h3>
         <p>${produto.available ? "Disponível" : "Indisponível"}</p>
 
@@ -528,7 +529,7 @@ function openProductDetails(produto) {
         </div>
         <div class="product-info">
           <h3 class="product-name" data-related-product="${p.id}">${escapeHtml(p.name)}</h3>
-          <div class="product-meta">CÓDIGO ${escapeHtml(p.id)}</div>
+          <div class="product-meta">${escapeHtml(p.category)}</div>
           <div class="product-bottom">
             <span class="price">${money(p.price)}</span>
             <button type="button" class="add-btn" data-related-add="${p.id}">Adicionar</button>
@@ -683,7 +684,7 @@ function renderSelectionList(items){
   $("#selectionList").innerHTML=items.map(p=>`
     <div class="selected-item">
       <div class="selected-thumb">${p.image ? `<img src="${p.image}" alt="${p.name}" class="selected-product-photo">` : jewel(p.type,true)}</div>
-      <div class="selected-details"><strong>${p.name}</strong><span>${p.id} • ${p.category}</span></div>
+      <div class="selected-details"><strong>${p.name}</strong><span>${p.category}</span></div>
       <div class="quantity-control">
   <button type="button" data-minus="${p.id}">−</button>
 
@@ -913,7 +914,6 @@ $("#sendWhatsApp").onclick=()=>{
   const listaProdutos = items
     .map(p => `
 💎 *${p.name}*
-Código: ${p.id}
 Quantidade: ${p.quantidade}
 Valor unitário: ${money(p.price)}
 Subtotal: ${money(p.price * p.quantidade)}

@@ -223,7 +223,7 @@
         <div class="premium-search-line">
           <label class="premium-search-wrap" for="premiumSearch">
             <span aria-hidden="true">⌕</span>
-            <input id="premiumSearch" type="search" placeholder="Busque por nome ou código..." autocomplete="off" aria-label="Buscar joias por nome ou código">
+            <input id="premiumSearch" type="search" placeholder="Busque pelo nome da joia..." autocomplete="off" aria-label="Buscar joias pelo nome">
           </label>
           <span id="premiumProductCount" class="premium-product-count" aria-live="polite"></span>
         </div>
@@ -407,7 +407,7 @@
     filtros.querySelectorAll('button[data-filter]').forEach(botao=>{
       if(botao.querySelector('.premium-filter-count')) return;
       const nome=botao.dataset.filter;
-      const qtd=nome==='Todos'?lista.length:nome==='Novidades'?lista.filter(p=>p.featured).length:nome==='Argolas'?lista.filter(p=>p.category==='Argolas'||(p.category==='Brincos'&&normalizar(p.name).includes('argol'))).length:lista.filter(p=>p.category===nome).length;
+      const qtd=nome==='Todos'?lista.length:nome==='Novidades'?lista.filter(p=>p.isNew).length:nome==='Argolas'?lista.filter(p=>p.category==='Argolas'||(p.category==='Brincos'&&normalizar(p.name).includes('argol'))).length:lista.filter(p=>p.category===nome).length;
       const numero=document.createElement('span');
       numero.className='premium-filter-count';
       numero.textContent=qtd.toLocaleString('pt-BR');
