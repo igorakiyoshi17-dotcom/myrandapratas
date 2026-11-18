@@ -1134,6 +1134,7 @@ document.getElementById("btnSair").addEventListener("click", () => {
 let produtosCarregados = [];
   let selecoesCarregadas = [];
   let acrescimosFinalizados = [];
+  let remocoesFinalizados = [];
 let produtoEmEdicaoId = null;
 window.fotosExistentesEdicao = [];
 window.fotosRemovidasEdicao = [];
@@ -1342,7 +1343,7 @@ function linhaPedidoAdmin(item, indice, selecao){
   const escapar=(v)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const quantidade=Number(item.quantidade)||1;
   const preco=Number(item.preco)||0;
-  const podeEditar=(selecao.status||'aguardando')==='aguardando';
+  const podeEditar=['aguardando','finalizada'].includes(selecao.status||'aguardando');
   return `<div class="admin-order-line">
     <span><strong>${quantidade}x</strong> ${escapar(item.nome||'Joia')} <small>• ${dinheiroAdmin(preco)} / un.</small></span>
     ${podeEditar?`<button type="button" class="btnRemoverItemSelecao" data-id="${escapar(selecao.id)}" data-indice="${indice}" title="Retirar esta joia do pedido" aria-label="Retirar ${escapar(item.nome||'joia')} do pedido">×</button>`:''}
@@ -1351,7 +1352,9 @@ function linhaPedidoAdmin(item, indice, selecao){
 
 function botaoAdicionarFinalizado(selecao){
   if((selecao?.status||'aguardando')!=='finalizada')return '';
-  const count=acrescimosFinalizados.filter(a=>String(a.selecao_id)===String(selecao.id)).reduce((t,a)=>t+(Number(a.quantidade)||0),0);
+  const adicionadas=acrescimosFinalizados.filter(a=>String(a.selecao_id)===String(selecao.id)).reduce((t,a)=>t+(Number(a.quantidade)||0),0);
+  const retiradas=remocoesFinalizados.filter(r=>String(r.selecao_id)===String(selecao.id)&&r.tipo==='acrescimo').reduce((t,r)=>t+(Number(r.quantidade)||0),0);
+  const count=Math.max(0,adicionadas-retiradas);
   return `<div style="margin-top:14px"><button type="button" class="btnAdicionarItemFinalizado" data-id="${escaparIdSelecao(selecao.id)}">+ Adicionar joia</button>${count?`<small class="admin-extra-history">${count} ${count===1?'joia adicionada':'joias adicionadas'} depois da finalização</small>`:''}</div>`;
 }
 
@@ -1639,22 +1642,33 @@ function custoDaSelecao(selecao){
   },0);
 }
 
+// Cada movimento financeiro tem sua própria data: não reescrever o faturamento do dia original.
 function metricasPeriodo(periodo){
   const inicio=inicioPeriodo(periodo);
-  const todosExtras=new Map();
+  const totaisPorPedido=new Map();
+  const obter=id=>{
+    id=String(id);
+    if(!totaisPorPedido.has(id))totaisPorPedido.set(id,{acrescimo:{valor:0,custo:0,quantidade:0},remocao:{valor:0,custo:0,quantidade:0}});
+    return totaisPorPedido.get(id);
+  };
   for(const a of acrescimosFinalizados){
-    const id=String(a.selecao_id), atual=todosExtras.get(id)||{valor:0,custo:0,quantidade:0};
-    atual.valor+=Number(a.valor_recebido)||0;
-    atual.custo+=Number(a.custo_total)||0;
-    atual.quantidade+=Number(a.quantidade)||0;
-    todosExtras.set(id,atual);
+    const t=obter(a.selecao_id).acrescimo;
+    t.valor+=Number(a.valor_recebido)||0;
+    t.custo+=Number(a.custo_total)||0;
+    t.quantidade+=Number(a.quantidade)||0;
+  }
+  for(const r of remocoesFinalizados){
+    const t=obter(r.selecao_id).remocao;
+    t.valor+=Number(r.valor_estornado)||0;
+    t.custo+=Number(r.custo_reposto)||0;
+    t.quantidade+=Number(r.quantidade)||0;
   }
   const finalizadas=selecoesCarregadas.filter(s=>(s.status||'aguardando')==='finalizada'&&s.finalizada_em&&new Date(s.finalizada_em)>=inicio);
   const base=finalizadas.reduce((t,s)=>{
-    const a=todosExtras.get(String(s.id))||{valor:0,custo:0,quantidade:0};
-    t.quantidade+=Math.max(0,(Number(s.quantidade)||0)-a.quantidade);
-    t.valor+=Math.max(0,(Number(s.total)||0)-a.valor);
-    t.custo+=Math.max(0,custoDaSelecao(s)-a.custo);
+    const hist=obter(s.id);
+    t.quantidade+=Math.max(0,(Number(s.quantidade)||0)-hist.acrescimo.quantidade+hist.remocao.quantidade);
+    t.valor+=Math.max(0,(Number(s.total)||0)-hist.acrescimo.valor+hist.remocao.valor);
+    t.custo+=Math.max(0,custoDaSelecao(s)-hist.acrescimo.custo+hist.remocao.custo);
     return t;
   },{quantidade:0,valor:0,custo:0});
   const novos=acrescimosFinalizados.filter(a=>a.criado_em&&new Date(a.criado_em)>=inicio);
@@ -1664,8 +1678,16 @@ function metricasPeriodo(periodo){
     t.custo+=Number(a.custo_total)||0;
     return t;
   },{quantidade:0,valor:0,custo:0});
-  const faturamento=base.valor+extras.valor,custo=base.custo+extras.custo;
-  return {vendas:finalizadas.length,pecas:base.quantidade+extras.quantidade,faturamento,custo,lucro:faturamento-custo};
+  const retirados=remocoesFinalizados.filter(r=>r.criado_em&&new Date(r.criado_em)>=inicio).reduce((t,r)=>{
+    t.quantidade+=Number(r.quantidade)||0;
+    t.valor+=Number(r.valor_estornado)||0;
+    t.custo+=Number(r.custo_reposto)||0;
+    return t;
+  },{quantidade:0,valor:0,custo:0});
+  const faturamento=base.valor+extras.valor-retirados.valor;
+  const custo=base.custo+extras.custo-retirados.custo;
+  const vendas=finalizadas.filter(s=>(Number(s.quantidade)||0)>0||(Number(s.total)||0)>0).length;
+  return {vendas,pecas:base.quantidade+extras.quantidade-retirados.quantidade,faturamento,custo,lucro:faturamento-custo};
 }
 
 function atualizarFinanceiroAdmin(periodo = periodoFinanceiroAtual){
@@ -1737,12 +1759,16 @@ const token = localStorage.getItem("myranda_access_token");
     const selecoes = await resposta.json();
     selecoesCarregadas = selecoes;
     try{
-      const respostaExtras=await fetch(`${SUPABASE_URL}/rest/v1/selecoes_acrescimos?select=selecao_id,quantidade,valor_recebido,custo_total,criado_em&order=criado_em.desc`,{
-        headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${token}`}
-      });
+      const headers={'apikey':SUPABASE_KEY,'Authorization':`Bearer ${token}`};
+      const [respostaExtras,respostaRemocoes]=await Promise.all([
+        fetch(`${SUPABASE_URL}/rest/v1/selecoes_acrescimos?select=selecao_id,operacao_id,quantidade,valor_recebido,custo_total,criado_em&order=criado_em.desc`,{headers}),
+        fetch(`${SUPABASE_URL}/rest/v1/selecoes_remocoes?select=selecao_id,quantidade,valor_estornado,custo_reposto,tipo,preco_tabela,criado_em&order=criado_em.desc`,{headers})
+      ]);
       acrescimosFinalizados=respostaExtras.ok?await respostaExtras.json():[];
-      if(!respostaExtras.ok)console.warn('A atualização SQL de acrescimos ainda não está disponível.');
-    }catch(e){acrescimosFinalizados=[];console.warn('Não foi possível carregar os acréscimos',e);}
+      remocoesFinalizados=respostaRemocoes.ok?await respostaRemocoes.json():[];
+      if(!respostaExtras.ok)console.warn('Não foi possível carregar o histórico de acréscimos.');
+      if(!respostaRemocoes.ok)console.warn('Execute o SQL de remoções antes de utilizar esta função.');
+    }catch(e){acrescimosFinalizados=[];remocoesFinalizados=[];console.warn('Não foi possível carregar o histórico de alterações',e);}
     atualizarFinanceiroAdmin(periodoFinanceiroAtual);
 if (selecoes.length === 0) {
       lista.innerHTML = "<p>Nenhuma seleção recebida ainda.</p>";
@@ -2004,6 +2030,91 @@ botao.dataset.ativo = "true";
     if(selecao)abrirModalAcrescimo(selecao);
   });
 
+
+  // Para seleções FINALIZADAS, toda retirada passa por uma função SQL atômica:
+  // histórico + reposição de estoque + recálculo do pedido (inclusive com descontos).
+  function abrirModalRemocaoFinalizada(selecao,indice){
+    if((selecao?.status||'aguardando')!=='finalizada')return;
+    const itens=Array.isArray(selecao.itens)?selecao.itens:[];
+    const item=itens[indice];if(!item)return;
+    const escapar=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
+    const limite=Math.min(99,Number(item.quantidade)||1);
+    const rel=acrescimosFinalizados.filter(a=>String(a.selecao_id)===String(selecao.id));
+    const retiradas=remocoesFinalizados.filter(r=>String(r.selecao_id)===String(selecao.id));
+    const extra=rel.find(a=>String(a.operacao_id)===String(item._acrescimo_id||''));
+    const valorInicial=Number(selecao.total)||0;
+    const baseOriginal=valorInicial-rel.reduce((n,a)=>n+(Number(a.valor_recebido)||0),0)+retiradas.reduce((n,r)=>n+(Number(r.valor_estornado)||0),0);
+    const tabelaOriginal=itens.filter(i=>!i._acrescimo_id).reduce((n,i)=>n+(Number(i.preco)||0)*(Number(i.quantidade)||1),0)
+      +retiradas.filter(r=>r.tipo==='original').reduce((n,r)=>n+(Number(r.preco_tabela)||0),0);
+    const precoPadrao=extra&&Number(extra.quantidade)>0
+      ? (Number(extra.valor_recebido)||0)/Number(extra.quantidade)
+      : (Number(item.preco)||0)*(tabelaOriginal>0?Math.min(1,Math.max(0,baseOriginal/tabelaOriginal)):1);
+    const overlay=document.createElement('div');overlay.className='admin-extra-overlay';
+    overlay.innerHTML=`<div class="admin-extra-modal" role="dialog" aria-modal="true" aria-label="Remover joia de pedido finalizado">
+      <h3>Retirar joia do pedido</h3>
+      <p><strong>${escapar(item.nome||'Joia')}</strong> · ${escapar(selecao.cliente_nome||selecao.codigo)} · Pedido finalizado</p>
+      <div class="admin-extra-grid">
+        <div><label for="retirarQuantidade">Quantidade a retirar</label><input id="retirarQuantidade" type="number" min="1" max="${limite}" step="1" value="${limite}"></div>
+        <div><label for="retirarValor">Valor devolvido ou abatido (R$)</label><input id="retirarValor" type="number" min="0" step="0.01" value="0.00"></div>
+      </div>
+      <div class="admin-extra-summary">
+        <div><span>Total atual do pedido</span><strong>${dinheiroAdmin(valorInicial)}</strong></div>
+        <div><span>Valor da retirada</span><strong id="retirarValorResumo">R$ 0,00</strong></div>
+        <div><span>Novo total</span><strong id="retirarNovoTotal">${dinheiroAdmin(valorInicial)}</strong></div>
+      </div>
+      ${itens.length===1&&limite===Number(item.quantidade||1)?'<p class="admin-extra-warning"><strong>Atenção:</strong> se retirar toda a quantidade, o pedido ficará sem joias, mas continuará guardado no histórico de finalizados.</p>':''}
+      <p class="admin-extra-warning">A joia será retirada do pedido e a quantidade será devolvida ao estoque. Informe quanto foi <strong>realmente devolvido à cliente ou abatido da venda</strong> (R$ 0,00 se nada foi devolvido). Confira o valor sugerido, especialmente se houve desconto. A correção financeira será registrada hoje, mantendo a data da venda original.</p>
+      <div class="admin-extra-actions"><button type="button" class="cancelar">Voltar</button><button type="button" class="confirmar">Confirmar retirada</button></div>
+    </div>`;
+    document.body.appendChild(overlay);document.body.classList.add('mimo-modal-open');
+    const qtd=overlay.querySelector('#retirarQuantidade'),valor=overlay.querySelector('#retirarValor'),confirmar=overlay.querySelector('.confirmar');
+    let enviando=false,chaveOperacao=null;
+    function sugerir(){
+      const n=Number(qtd.value);
+      if(Number.isInteger(n)&&n>=1&&n<=limite)valor.value=(Math.min(valorInicial,Math.round(precoPadrao*n*100)/100)).toFixed(2);
+      atualizar();
+    }
+    function atualizar(){
+      const n=Number(qtd.value),v=Number(valor.value);
+      const ok=Number.isInteger(n)&&n>=1&&n<=limite&&valor.value.trim()!==''&&Number.isFinite(v)&&v>=0&&v<=valorInicial;
+      confirmar.disabled=enviando||!ok;
+      overlay.querySelector('#retirarValorResumo').textContent=dinheiroAdmin(Math.max(0,v||0));
+      overlay.querySelector('#retirarNovoTotal').textContent=dinheiroAdmin(Math.max(0,valorInicial-(v||0)));
+    }
+    function fechar(){if(enviando)return;overlay.remove();document.body.classList.remove('mimo-modal-open');document.removeEventListener('keydown',esc);}
+    function esc(e){if(e.key==='Escape')fechar();}
+    document.addEventListener('keydown',esc);
+    overlay.querySelector('.cancelar').addEventListener('click',fechar);
+    overlay.addEventListener('click',e=>{if(e.target===overlay)fechar();});
+    qtd.addEventListener('input',sugerir);
+    valor.addEventListener('input',atualizar);
+    confirmar.addEventListener('click',async()=>{
+      if(enviando||confirmar.disabled)return;
+      const n=Number(qtd.value),v=Math.round(Number(valor.value)*100)/100;
+      if(!confirm(`Retirar ${n}x ${item.nome||'joia'} do pedido finalizado?\n\nValor devolvido/abatido: ${dinheiroAdmin(v)}.\nO estoque será reposto e o financeiro será ajustado.`))return;
+      const token=localStorage.getItem('myranda_access_token');
+      if(!token){alert('Sessão expirada. Entre novamente no admin.');return;}
+      chaveOperacao=chaveOperacao||(typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():`rem-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      enviando=true;confirmar.textContent='Salvando...';atualizar();
+      try{
+        const response=await fetch(`${SUPABASE_URL}/rest/v1/rpc/myranda_remover_item_finalizado`,{
+          method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':`Bearer ${token}`,'Content-Type':'application/json'},
+          body:JSON.stringify({p_selecao_id:Number(selecao.id),p_indice:indice,p_quantidade:n,p_valor_estornado:v,p_nome:String(item.nome||''),p_codigo:String(item.codigo||''),p_acrescimo_id:String(item._acrescimo_id||''),p_operacao_id:chaveOperacao})
+        });
+        if(!response.ok){
+          const txt=await response.text();let msg='';try{const j=JSON.parse(txt);msg=j.message||j.details||'';}catch{}
+          if(response.status===404||/PGRST202|myranda_remover_item_finalizado|schema cache/i.test(txt))throw new Error('Execute primeiro ATUALIZAR_SUPABASE_REMOVER_FINALIZADOS.sql no Supabase da Myranda.');
+          throw new Error(msg||'Não foi possível retirar a joia.');
+        }
+        overlay.remove();document.body.classList.remove('mimo-modal-open');document.removeEventListener('keydown',esc);
+        await carregarProdutos();await carregarSelecoes();
+        alert('Joia retirada! Estoque, pedido e financeiro atualizados.');
+      }catch(e){alert(e.message+' Caso a rede tenha falhado depois de confirmar, atualize o pedido antes de tentar novamente.');}
+      finally{enviando=false;confirmar.textContent='Confirmar retirada';atualizar();}
+    });
+    sugerir();qtd.focus();
+  }
+
   // Remoção pontual: salva itens, quantidade e total na MESMA seleção.
   // Estoque não muda aqui; a baixa continua sendo feita apenas na finalização.
   document.getElementById('listaSelecoes').addEventListener('click',async event=>{
@@ -2013,8 +2124,12 @@ botao.dataset.ativo = "true";
     const id=String(botao.dataset.id);
     const indice=Number(botao.dataset.indice);
     const selecao=selecoesCarregadas.find(s=>String(s.id)===id);
+    if(selecao && (selecao.status||'aguardando')==='finalizada'){
+      abrirModalRemocaoFinalizada(selecao,indice);
+      return;
+    }
     if(!selecao || (selecao.status||'aguardando')!=='aguardando'){
-      alert('Só é possível retirar joias de seleções aguardando finalização.');return;
+      alert('Não é possível retirar joias de uma seleção cancelada.');return;
     }
     const itens=Array.isArray(selecao.itens)?selecao.itens:[];
     if(!Number.isInteger(indice)||indice<0||indice>=itens.length)return;
