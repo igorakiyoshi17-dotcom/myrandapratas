@@ -89,7 +89,7 @@ products = dados
 }
 
 const categories = [
-  {name:"Novidades"},
+  {name:"Piercings"},
   {name:"Essenciais"},
   {name:"Anéis"},
   {name:"Brincos"},
