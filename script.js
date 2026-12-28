@@ -167,16 +167,16 @@ function renderProducts(){
   $("#productGrid").innerHTML = list.map(p => {
     const isSelected = (selected[p.id] || 0) > 0;
     return `<article class="product-card" data-product-id="${p.id}">
-      <div class="product-image" data-open-product="${p.id}">
-        ${p.isNew ? '<span class="badge">NOVIDADE</span>' : (p.featured ? '<span class="badge">DESTAQUE</span>' : '')}
+<div class="product-image" data-open-product="${p.dbId}">
+${p.isNew ? '<span class="badge">NOVIDADE</span>' : (p.featured ? '<span class="badge">DESTAQUE</span>' : '')}
         ${!p.available ? '<span class="badge off">INDISPONÍVEL</span>' : ''}
         <button type="button" class="heart-btn ${isFavorite(p.id) ? "is-favorite" : ""}" data-favorite="${p.id}" aria-label="${isFavorite(p.id) ? "Remover dos favoritos" : "Adicionar aos favoritos"}" aria-pressed="${isFavorite(p.id)}">${isFavorite(p.id) ? "♥" : "♡"}</button>
         ${p.image ? `<img src="${p.image}" alt="${p.name}" class="product-photo">` : jewel(p.type)}
         ${p.image ? `<button type="button" class="photo-zoom-btn" data-zoom="${p.id}" aria-label="Ampliar foto de ${p.name}">⌕</button>` : ""}
       </div>
       <div class="product-info">
-        <h3 class="product-name" data-open-product="${p.id}">${p.name}</h3>
-        <div class="product-meta">${p.available ? "DISPONÍVEL" : "SEM ESTOQUE"}</div>
+<h3 class="product-name" data-open-product="${p.dbId}">${p.name}</h3>
+<div class="product-meta">${p.available ? "DISPONÍVEL" : "SEM ESTOQUE"}</div>
         <div class="product-bottom">
           <span class="price">${money(p.price)}</span>
           ${isSelected ? `
@@ -210,7 +210,7 @@ function renderProducts(){
   document.querySelectorAll("[data-open-product]").forEach(el => {
     el.onclick = (event) => {
       if (event.target.closest(".heart-btn") || event.target.closest(".photo-zoom-btn")) return;
-      const produto = products.find(p => String(p.id) === String(el.dataset.openProduct));
+const produto = products.find(p => String(p.dbId) === String(el.dataset.openProduct));
       if (produto) openProductDetails(produto);
     };
   });
@@ -521,15 +521,15 @@ function openProductDetails(produto) {
   if (grid) {
     grid.innerHTML = relacionados.map(p => `
       <article class="product-card">
-        <div class="product-image" data-related-product="${p.id}">
-          <button type="button" class="heart-btn ${isFavorite(p.id) ? "is-favorite" : ""}" data-favorite-related="${p.id}">
+<div class="product-image" data-related-product="${p.dbId}">
+<button type="button" class="heart-btn ${isFavorite(p.id) ? "is-favorite" : ""}" data-favorite-related="${p.id}">
             ${isFavorite(p.id) ? "♥" : "♡"}
           </button>
           ${p.image ? `<img src="${p.image}" alt="${escapeHtml(p.name)}" class="product-photo">` : jewel(p.type)}
         </div>
         <div class="product-info">
-          <h3 class="product-name" data-related-product="${p.id}">${escapeHtml(p.name)}</h3>
-          <div class="product-meta">${escapeHtml(p.category)}</div>
+<h3 class="product-name" data-related-product="${p.dbId}">${escapeHtml(p.name)}</h3>
+<div class="product-meta">${escapeHtml(p.category)}</div>
           <div class="product-bottom">
             <span class="price">${money(p.price)}</span>
             <button type="button" class="add-btn" data-related-add="${p.id}">Adicionar</button>
@@ -549,7 +549,7 @@ function openProductDetails(produto) {
     grid.querySelectorAll("[data-related-product]").forEach(el => {
       el.onclick = event => {
         if (event.target.closest(".heart-btn")) return;
-        const outra = products.find(p => String(p.id) === String(el.dataset.relatedProduct));
+const outra = products.find(p => String(p.dbId) === String(el.dataset.relatedProduct));
         if (outra) openProductDetails(outra);
       };
     });
